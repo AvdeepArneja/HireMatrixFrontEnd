@@ -31,11 +31,18 @@ const formatDate = (iso: string) => {
   return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 };
 
+type OrgMe = { name: string; slug: string };
+
 export default function OrgDashboard() {
   const [assessments, setAssessments] = useState<Assessment[]>([]);
+  const [orgName, setOrgName] = useState<string>('MountBlue');
   const [tableTab, setTableTab] = useState<'all' | 'active' | 'draft' | 'closed'>('all');
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiGet<OrgMe>('/api/org/me').then((o) => setOrgName(o.name)).catch(() => {});
+  }, []);
 
   const fetchTests = useCallback(async () => {
     setFetchError(null);
@@ -80,7 +87,7 @@ export default function OrgDashboard() {
     <div className={styles.page}>
       <header className={styles.header}>
         <h1 className={styles.title}>Recruitment Command Center</h1>
-        <p className={styles.subtitle}>hirematrix_internal | live dashboard | {subtitleDate()}</p>
+        <p className={styles.subtitle}>{orgName} | live dashboard | {subtitleDate()}</p>
       </header>
 
       <div className={styles.metrics}>

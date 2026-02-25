@@ -7,6 +7,7 @@ import AttemptSecurityCheck from './pages/AttemptSecurityCheck';
 import AttemptThanks from './pages/AttemptThanks';
 import AccessAccount from './pages/AccessAccount';
 import LoginOrg from './pages/LoginOrg';
+import RegisterOrg from './pages/RegisterOrg';
 import LoginDeveloper from './pages/LoginDeveloper';
 import SuperAdminLogin from './pages/SuperAdminLogin';
 
@@ -17,6 +18,7 @@ export default function App() {
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<AccessAccount />} />
         <Route path="/login/org" element={<LoginOrg />} />
+        <Route path="/login/org/register" element={<RegisterOrg />} />
         <Route path="/login/developer" element={<LoginDeveloper />} />
         <Route path="/platform/login" element={<SuperAdminLogin />} />
         <Route path="/superadmin/*" element={<SuperAdminLayout />} />

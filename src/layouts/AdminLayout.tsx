@@ -23,12 +23,6 @@ export default function AdminLayout() {
         <div className={styles.sidebarTop}>
           <h2 className={styles.logo}>HireMatrix</h2>
           <span className={styles.orgAdminLabel}>ORG ADMIN</span>
-          <div className={styles.activeOrgWrap}>
-            <span className={styles.activeOrgLabel}>Active Org</span>
-            <select className={styles.activeOrgSelect} defaultValue="default">
-              <option value="default">Default Org</option>
-            </select>
-          </div>
         </div>
         <nav className={styles.nav}>
           <NavLink to="/admin" end className={({ isActive }) => `${styles.navLink} ${isActive ? styles.active : ''}`}>

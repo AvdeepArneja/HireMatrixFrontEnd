@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import styles from './AccessAccount.module.css';
 
 /**
@@ -47,9 +47,7 @@ export default function AccessAccount() {
             </button>
             <p className={styles.noAccount}>
               Don&apos;t have an account?{' '}
-              <a href="#contact-sales" className={styles.link}>Contact sales</a>
-              {' or '}
-              <a href="#free-trial" className={styles.link}>Get free trial</a>
+              <Link to="/login/org/register" className={styles.link}>Request registration</Link>
             </p>
           </section>
 

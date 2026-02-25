@@ -1,7 +1,7 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
-import { apiPost } from '../../api/client';
+import { apiGet, apiPost } from '../../api/client';
 import styles from './NewQuestionWizard.module.css';
 
 function simpleMarkdownToHtml(md: string): string {
@@ -27,6 +27,17 @@ const DEFAULT_BOILERPLATE: Record<string, string> = {
   javascript: 'function solution(nums, target) {\n  // Write your solution here\n  return [];\n}',
 };
 
+type RunnerConfig = { method: string; argTypes: string[]; returnType: string };
+type RunnerPreset = {
+  category: string;
+  label: string;
+  runnerConfig: RunnerConfig;
+  boilerplate?: Partial<Record<'java' | 'python' | 'javascript', string>>;
+};
+
+const ARG_TYPES = ['int[]', 'int', 'String', 'ListNode'];
+const RETURN_TYPES = ['int[]', 'int', 'String', 'boolean', 'ListNode', 'void'];
+
 type TestCase = { id: string; input_text: string; expected_output: string; is_hidden: boolean };
 
 export default function NewQuestionWizard() {
@@ -47,6 +58,17 @@ export default function NewQuestionWizard() {
 
   const [activeLang, setActiveLang] = useState('python');
   const [boilerplate, setBoilerplate] = useState<Record<string, string>>(() => ({ ...DEFAULT_BOILERPLATE }));
+  const [runnerConfig, setRunnerConfig] = useState<RunnerConfig | null>(() => ({
+    method: 'solution',
+    argTypes: ['int[]', 'int'],
+    returnType: 'int[]',
+  }));
+  const [presetCategory, setPresetCategory] = useState<string>('array');
+  const [presets, setPresets] = useState<RunnerPreset[]>([]);
+  const [customMethod, setCustomMethod] = useState('solution');
+  const [customArgTypes, setCustomArgTypes] = useState<string[]>(['String', 'String']);
+  const [customReturnType, setCustomReturnType] = useState('String');
+  const [generatingBoilerplate, setGeneratingBoilerplate] = useState(false);
 
   const [testCases, setTestCases] = useState<TestCase[]>([
     { id: '1', input_text: '', expected_output: '', is_hidden: false },
@@ -60,6 +82,57 @@ export default function NewQuestionWizard() {
   const stepLabels = questionType === 'MCQ'
     ? ['Question Type', 'Basic Info', 'Problem Statement', 'MCQ Options']
     : ['Question Type', 'Basic Info', 'Problem Statement', 'Code Config', 'Test Cases'];
+
+  useEffect(() => {
+    apiGet<RunnerPreset[]>('/api/org/runner-presets').then(setPresets).catch(() => setPresets([]));
+  }, []);
+
+  const applyPreset = useCallback((preset: RunnerPreset) => {
+    setRunnerConfig(preset.runnerConfig);
+    if (preset.boilerplate) {
+      setBoilerplate((prev) => ({
+        ...prev,
+        python: preset.boilerplate?.python ?? prev.python,
+        java: preset.boilerplate?.java ?? prev.java,
+        javascript: preset.boilerplate?.javascript ?? prev.javascript,
+      }));
+    }
+  }, []);
+
+  const onPresetChange = useCallback(
+    (category: string) => {
+      setPresetCategory(category);
+      if (category === 'custom') return;
+      const preset = presets.find((p) => p.category === category);
+      if (preset) applyPreset(preset);
+    },
+    [presets, applyPreset]
+  );
+
+  const generateCustomBoilerplate = useCallback(async () => {
+    if (!customMethod.trim()) return;
+    setGeneratingBoilerplate(true);
+    try {
+      const result = await apiPost<{ python: string; java: string; javascript: string }>(
+        '/api/org/boilerplate-from-config',
+        { method: customMethod.trim(), argTypes: customArgTypes, returnType: customReturnType }
+      );
+      setBoilerplate({
+        python: result.python,
+        java: result.java,
+        javascript: result.javascript,
+      });
+      setRunnerConfig({
+        method: customMethod.trim(),
+        argTypes: [...customArgTypes],
+        returnType: customReturnType,
+      });
+    } catch {
+      setError('Failed to generate boilerplate. Check method name and types.');
+    } finally {
+      setGeneratingBoilerplate(false);
+    }
+  }, [customMethod, customArgTypes, customReturnType]);
 
   const addTag = useCallback(() => {
     const t = tagInput.trim();
@@ -136,6 +209,7 @@ export default function NewQuestionWizard() {
         est_time_mins: estTimeMins,
         tags,
         boilerplate_code: boilerplate,
+        runner_config: runnerConfig,
         test_cases: testCases.map(({ input_text, expected_output, is_hidden }) => ({ input_text, expected_output, is_hidden })),
       });
       navigate('/admin/questions', { replace: true });
@@ -326,7 +400,106 @@ export default function NewQuestionWizard() {
 
         {step === 3 && questionType === 'CODING' && (
           <>
-            <div className={styles.codeConfigLayout}>
+            <div className={styles.sectionTitle}>Signature / template</div>
+            <p className={styles.mcqHint} style={{ marginBottom: 8 }}>
+              Choose a preset or define a custom signature. Test input must be one line per argument (in order).
+            </p>
+            <select
+              className={styles.input}
+              value={presetCategory}
+              onChange={(e) => onPresetChange(e.target.value)}
+              style={{ maxWidth: 360, marginBottom: 16 }}
+            >
+              {presets.map((p) => (
+                <option key={p.category} value={p.category}>
+                  {p.label}
+                </option>
+              ))}
+              <option value="custom">Custom…</option>
+            </select>
+
+            {presetCategory === 'custom' && (
+              <div className={styles.runnerConfigForm}>
+                <div className={styles.formRow}>
+                  <label>Method name</label>
+                  <input
+                    type="text"
+                    className={styles.input}
+                    value={customMethod}
+                    onChange={(e) => setCustomMethod(e.target.value)}
+                    placeholder="solution"
+                    style={{ maxWidth: 160 }}
+                  />
+                </div>
+                <div className={styles.formRow}>
+                  <label>Parameters (types)</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                    {customArgTypes.map((t, i) => (
+                      <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <select
+                          className={styles.input}
+                          value={t}
+                          onChange={(e) =>
+                            setCustomArgTypes((prev) => {
+                              const next = [...prev];
+                              next[i] = e.target.value;
+                              return next;
+                            })
+                          }
+                          style={{ width: 100 }}
+                        >
+                          {ARG_TYPES.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className={styles.deleteCaseBtn}
+                          onClick={() => setCustomArgTypes((prev) => prev.filter((_, j) => j !== i))}
+                          title="Remove"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                    <button
+                      type="button"
+                      className={styles.addTestCaseBtn}
+                      onClick={() => setCustomArgTypes((prev) => [...prev, 'String'])}
+                    >
+                      + Arg
+                    </button>
+                  </div>
+                </div>
+                <div className={styles.formRow}>
+                  <label>Return type</label>
+                  <select
+                    className={styles.input}
+                    value={customReturnType}
+                    onChange={(e) => setCustomReturnType(e.target.value)}
+                    style={{ maxWidth: 140 }}
+                  >
+                    {RETURN_TYPES.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  className={styles.nextBtn}
+                  onClick={generateCustomBoilerplate}
+                  disabled={generatingBoilerplate || !customMethod.trim()}
+                >
+                  {generatingBoilerplate ? 'Generating…' : 'Generate boilerplate'}
+                </button>
+              </div>
+            )}
+
+            <div className={styles.codeConfigLayout} style={{ marginTop: 24 }}>
               <div>
                 <div className={styles.sectionTitle}>Supported languages</div>
                 <div className={styles.langList}>

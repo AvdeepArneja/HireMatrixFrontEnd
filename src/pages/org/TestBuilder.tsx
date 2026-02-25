@@ -53,6 +53,8 @@ type Test = {
   proctoring_webcam: boolean;
   per_question_timer_enabled?: boolean;
   per_question_time_seconds?: number | null;
+  scheduled_start_at?: string | null;
+  scheduled_end_at?: string | null;
   sections?: Section[];
   questions: SelectedQ[];
 };
@@ -78,6 +80,18 @@ type FullQuestion = {
 
 const DEFAULT_POINTS = { easy: 10, medium: 25, hard: 50 };
 
+function toDateTimeLocal(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const h = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${day}T${h}:${min}`;
+}
+
 export default function TestBuilder() {
   const { id } = useParams<{ id: string }>();
   const [test, setTest] = useState<Test | null>(null);
@@ -95,6 +109,8 @@ export default function TestBuilder() {
   const [proctoringWebcam, setProctoringWebcam] = useState(false);
   const [perQuestionTimerEnabled, setPerQuestionTimerEnabled] = useState(false);
   const [perQuestionTimeSeconds, setPerQuestionTimeSeconds] = useState<number | ''>(300);
+  const [scheduledStartAt, setScheduledStartAt] = useState('');
+  const [scheduledEndAt, setScheduledEndAt] = useState('');
   const [selected, setSelected] = useState<SelectedQ[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [currentSectionId, setCurrentSectionId] = useState<string | null>(null);
@@ -123,6 +139,8 @@ export default function TestBuilder() {
       setProctoringWebcam(data.proctoring_webcam);
       setPerQuestionTimerEnabled(data.per_question_timer_enabled === true);
       setPerQuestionTimeSeconds(data.per_question_time_seconds ?? '');
+      setScheduledStartAt(toDateTimeLocal(data.scheduled_start_at ?? null));
+      setScheduledEndAt(toDateTimeLocal(data.scheduled_end_at ?? null));
       setSelected((data.questions || []).map((q: SelectedQ) => ({ ...q, section_id: q.section_id ?? null, time_limit_seconds: q.time_limit_seconds ?? null })));
       setSections(data.sections || []);
     } catch (e) {
@@ -170,13 +188,15 @@ export default function TestBuilder() {
         proctoring_webcam: proctoringWebcam,
         per_question_timer_enabled: perQuestionTimerEnabled,
         per_question_time_seconds: perQuestionTimerEnabled && perQuestionTimeSeconds !== '' ? Number(perQuestionTimeSeconds) || null : null,
+        scheduled_start_at: scheduledStartAt.trim() || null,
+        scheduled_end_at: scheduledEndAt.trim() || null,
       });
       setSaveStatus('Draft saved');
       setTimeout(() => setSaveStatus(''), 3000);
     } catch {
       setSaveStatus('Save failed');
     }
-  }, [id, name, duration, allowCopyPaste, proctoringTabSwitch, proctoringWebcam, perQuestionTimerEnabled, perQuestionTimeSeconds, test?.name]);
+  }, [id, name, duration, allowCopyPaste, proctoringTabSwitch, proctoringWebcam, perQuestionTimerEnabled, perQuestionTimeSeconds, scheduledStartAt, scheduledEndAt, test?.name]);
 
   const saveQuestions = useCallback(async () => {
     if (!id) return;
@@ -199,7 +219,7 @@ export default function TestBuilder() {
     if (!id || !test) return;
     const t = setTimeout(saveConfig, 800);
     return () => clearTimeout(t);
-  }, [name, duration, allowCopyPaste, proctoringTabSwitch, proctoringWebcam, perQuestionTimerEnabled, perQuestionTimeSeconds]);
+  }, [name, duration, allowCopyPaste, proctoringTabSwitch, proctoringWebcam, perQuestionTimerEnabled, perQuestionTimeSeconds, scheduledStartAt, scheduledEndAt]);
 
   const filteredQuestions = useMemo(() => {
     let list = source === 'global'
@@ -604,6 +624,20 @@ export default function TestBuilder() {
               <div className={styles.section}>
                 <span className={styles.sectionLabel}>Duration (minutes)</span>
                 <input type="number" min={1} max={480} className={styles.input} value={duration} onChange={(e) => setDuration(Number(e.target.value) || 60)} />
+              </div>
+              <div className={styles.section}>
+                <div className={styles.panelTitle}>Schedule (optional)</div>
+                <p className={styles.sectionHint}>If set, the invite link is only accessible between start and end. Before start, candidates see a countdown.</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                  <div>
+                    <span className={styles.sectionLabel}>Start (date & time)</span>
+                    <input type="datetime-local" className={styles.input} value={scheduledStartAt} onChange={(e) => setScheduledStartAt(e.target.value)} style={{ marginTop: 4, display: 'block' }} />
+                  </div>
+                  <div>
+                    <span className={styles.sectionLabel}>End (date & time)</span>
+                    <input type="datetime-local" className={styles.input} value={scheduledEndAt} onChange={(e) => setScheduledEndAt(e.target.value)} style={{ marginTop: 4, display: 'block' }} />
+                  </div>
+                </div>
               </div>
               <div className={styles.section}>
                 <div className={styles.panelTitle}>Timer for every question</div>

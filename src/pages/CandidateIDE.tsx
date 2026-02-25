@@ -45,6 +45,8 @@ type QuestionsResponse = {
   testId: string;
   testName: string;
   durationMinutes: number | null;
+  /** ISO string when the candidate started the test (first load of questions); used for time limit countdown */
+  startedAt: string | null;
   questions: QuestionItem[];
   allowCopyPaste?: boolean;
   proctoringTabSwitch?: boolean;
@@ -98,6 +100,8 @@ export default function CandidateIDE() {
     results?: TestCaseResult[];
   } | null>(null);
   const [hiddenTestLoading, setHiddenTestLoading] = useState(false);
+  /** Only show hidden test summary after Submit; hide when Run Code or Run Tests is clicked */
+  const [showHiddenTestResult, setShowHiddenTestResult] = useState(false);
   const [mcqSelections, setMcqSelections] = useState<Record<string, number[]>>({});
   const [testPanelHeightPx, setTestPanelHeightPx] = useState(280);
   const editorResultsContainerRef = useRef<HTMLDivElement>(null);
@@ -243,6 +247,11 @@ export default function CandidateIDE() {
   const inviteId = redeem?.inviteId;
   const questions = questionsData?.questions ?? [];
   const currentQuestion = questions[selectedIndex] ?? null;
+  const currentLanguage = currentQuestion ? (questionLanguages[currentQuestion.id] ?? 'javascript') : 'javascript';
+  const setCurrentQuestionLanguage = (lang: CodeEditorLanguage) => {
+    if (!currentQuestion) return;
+    setQuestionLanguages((prev) => ({ ...prev, [currentQuestion.id]: lang }));
+  };
 
   const code = useMemo(() => {
     if (!currentQuestion) return DEFAULT_CODE;
@@ -255,6 +264,12 @@ export default function CandidateIDE() {
     if (!currentQuestion) return;
     setQuestionCodes((prev) => ({ ...prev, [currentQuestion.id]: value }));
   };
+
+  const handleResetToBoilerplate = useCallback(() => {
+    if (!currentQuestion) return;
+    const boilerplate = getBoilerplate(currentQuestion, currentLanguage);
+    setQuestionCodes((prev) => ({ ...prev, [currentQuestion.id]: boilerplate }));
+  }, [currentQuestion, currentLanguage]);
 
   const storageKey = useMemo(() => {
     if (!inviteId || !currentQuestion) return null;
@@ -285,6 +300,7 @@ export default function CandidateIDE() {
 
   useEffect(() => {
     setHiddenTestResult(null);
+    setShowHiddenTestResult(false);
   }, [currentQuestion?.id]);
 
   useEffect(() => {
@@ -331,12 +347,6 @@ export default function CandidateIDE() {
     }
   }, [inviteId, questionLanguages]);
 
-  const currentLanguage = currentQuestion ? (questionLanguages[currentQuestion.id] ?? 'javascript') : 'javascript';
-  const setCurrentQuestionLanguage = (lang: CodeEditorLanguage) => {
-    if (!currentQuestion) return;
-    setQuestionLanguages((prev) => ({ ...prev, [currentQuestion.id]: lang }));
-  };
-
   const autoSaveTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => {
     if (!inviteId || !currentQuestion) return;
@@ -368,6 +378,7 @@ export default function CandidateIDE() {
 
   const handleRunCode = async () => {
     if (!inviteToken || !currentQuestion) return;
+    setShowHiddenTestResult(false);
     setRunLoading(true);
     setRunResult(null);
     setTestResults(null);
@@ -438,6 +449,7 @@ export default function CandidateIDE() {
   const handleRunTests = async () => {
     if (!inviteToken || !currentQuestion || !(currentQuestion.sampleTestCases?.length > 0)) return;
     const cases = currentQuestion.sampleTestCases;
+    setShowHiddenTestResult(false);
     setTestLoading(true);
     setRunResult(null);
     setTestResults(null);
@@ -571,6 +583,7 @@ export default function CandidateIDE() {
           results: mappedResults.length > 0 ? mappedResults : undefined,
         };
         setHiddenTestResult(payload);
+        setShowHiddenTestResult(true);
       } else {
         setHiddenTestResult({
           passed: 0,
@@ -579,6 +592,7 @@ export default function CandidateIDE() {
           maxScore: 0,
           message: data.error ?? data.message ?? 'Could not run hidden tests.',
         });
+        setShowHiddenTestResult(true);
       }
     } catch {
       setHiddenTestResult({
@@ -588,6 +602,7 @@ export default function CandidateIDE() {
         maxScore: 0,
         message: 'Request failed.',
       });
+      setShowHiddenTestResult(true);
     } finally {
       setHiddenTestLoading(false);
     }
@@ -618,6 +633,31 @@ export default function CandidateIDE() {
       setSubmitting(false);
     }
   }, [inviteId, navigate]);
+
+  const [testTimeRemainingMs, setTestTimeRemainingMs] = useState<number | null>(null);
+  useEffect(() => {
+    if (!questionsData?.startedAt || !questionsData?.durationMinutes || questionsData.durationMinutes < 1) {
+      setTestTimeRemainingMs(null);
+      return;
+    }
+    const endTime = new Date(questionsData.startedAt).getTime() + questionsData.durationMinutes * 60 * 1000;
+    const tick = () => {
+      const rem = Math.max(0, endTime - Date.now());
+      setTestTimeRemainingMs(rem);
+      if (rem <= 0) doSubmitTest();
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [questionsData?.startedAt, questionsData?.durationMinutes, doSubmitTest]);
+
+  function formatTimeLeft(ms: number): string {
+    const totalSec = Math.floor(ms / 1000);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    return [h, m, s].map((n) => String(n).padStart(2, '0')).join(':');
+  }
 
   const handleSubmitTest = async () => {
     if (!inviteId) return;
@@ -800,7 +840,13 @@ export default function CandidateIDE() {
       <header style={{ padding: '12px 24px', borderBottom: '1px solid #27272a', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <span style={{ fontWeight: 700 }}>HireMatrix – {questionsData.testName}</span>
-          <span style={{ color: '#71717a', fontSize: 14 }}>Auto-saved every 5s</span>
+          {testTimeRemainingMs !== null ? (
+            <span style={{ fontFamily: 'monospace', fontSize: 16, fontWeight: 600, color: testTimeRemainingMs <= 60000 ? '#f87171' : '#e4e4e7' }} title="Time remaining">
+              Time left: {formatTimeLeft(testTimeRemainingMs)}
+            </span>
+          ) : (
+            <span style={{ color: '#71717a', fontSize: 14 }}>Auto-saved every 5s</span>
+          )}
           {proctoringWebcam && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <video
@@ -953,6 +999,8 @@ export default function CandidateIDE() {
                   showRunTestsButton={(currentQuestion?.sampleTestCases?.length ?? 0) > 0}
                   showSubmitCodeButton
                   showToolbar
+                  showResetToBoilerplate
+                  onResetToBoilerplate={handleResetToBoilerplate}
                   disabled={submitting || runLoading || testLoading || hiddenTestLoading}
                   disablePaste={disableCopyPaste}
                   onCopyPasteBlocked={disableCopyPaste ? handleCopyPasteBlocked : undefined}
@@ -963,91 +1011,38 @@ export default function CandidateIDE() {
                   {hiddenTestLoading ? 'Running hidden tests…' : testLoading ? 'Running tests…' : 'Running code…'}
                 </div>
               )}
-              {hiddenTestResult && !hiddenTestLoading && (
-                <>
-                  <div
-                    style={{
-                      padding: '12px 16px',
-                      borderTop: '1px solid #27272a',
-                      background:
-                        hiddenTestResult.total > 0 && hiddenTestResult.passed === hiddenTestResult.total
-                          ? 'rgba(34, 197, 94, 0.15)'
-                          : hiddenTestResult.total > 0
-                            ? 'rgba(239, 68, 68, 0.15)'
-                            : '#18181b',
-                      borderLeft: `4px solid ${
-                        hiddenTestResult.total > 0 && hiddenTestResult.passed === hiddenTestResult.total
-                          ? '#22c55e'
-                          : hiddenTestResult.total > 0
-                            ? '#ef4444'
-                            : '#71717a'
-                      }`,
-                      color: '#fafafa',
-                      fontSize: 14,
-                      fontWeight: 600,
-                    }}
-                  >
-                    {hiddenTestResult.total > 0 ? (
-                      <>
-                        Hidden tests: {hiddenTestResult.passed}/{hiddenTestResult.total} passed
-                        {hiddenTestResult.passed === hiddenTestResult.total && ' ✓'}
-                      </>
-                    ) : (
-                      hiddenTestResult.message ?? 'No hidden tests for this question.'
-                    )}
-                  </div>
-                  {hiddenTestResult.results && hiddenTestResult.results.length > 0 && (
-                    <div
-                      style={{
-                        borderTop: '1px solid #27272a',
-                        background: '#18181b',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        overflow: 'hidden',
-                        maxHeight: testPanelHeightPx,
-                        minHeight: 120,
-                      }}
-                    >
-                      <div style={{ padding: '8px 12px', fontSize: 12, color: '#71717a', borderBottom: '1px solid #27272a' }}>
-                        Hidden test cases
-                      </div>
-                      <div style={{ flex: 1, overflow: 'auto', padding: 12 }}>
-                        {hiddenTestResult.results.map((r, idx) => (
-                          <div
-                            key={idx}
-                            style={{
-                              marginBottom: 16,
-                              padding: 12,
-                              borderRadius: 8,
-                              background: r.passed ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-                              border: `1px solid ${r.passed ? '#22c55e' : '#ef4444'}`,
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, fontSize: 13, fontWeight: 600 }}>
-                              <span style={{ color: r.passed ? '#22c55e' : '#ef4444' }}>{r.passed ? '✓ Passed' : '✗ Failed'}</span>
-                              <span style={{ color: '#71717a', fontWeight: 400 }}>Hidden case {idx + 1}</span>
-                              {r.executionTimeMs > 0 && (
-                                <span style={{ color: '#71717a', fontSize: 12 }}>{r.executionTimeMs}ms</span>
-                              )}
-                            </div>
-                            <div style={{ fontSize: 12, color: '#71717a', marginBottom: 4 }}>Input</div>
-                            <pre style={{ margin: '0 0 8px', whiteSpace: 'pre-wrap', fontSize: 13, fontFamily: 'monospace' }}>{r.input_text}</pre>
-                            <div style={{ fontSize: 12, color: '#71717a', marginBottom: 4 }}>Expected</div>
-                            <pre style={{ margin: '0 0 8px', whiteSpace: 'pre-wrap', fontSize: 13, fontFamily: 'monospace', color: '#e4e4e7' }}>{r.expected_output}</pre>
-                            <div style={{ fontSize: 12, color: '#71717a', marginBottom: 4 }}>Your output</div>
-                            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 13, fontFamily: 'monospace', color: '#e4e4e7' }}>{r.actual || '(no output)'}</pre>
-                            {r.stderr && (
-                              <>
-                                <div style={{ fontSize: 12, color: '#f87171', marginTop: 8, marginBottom: 4 }}>Stderr</div>
-                                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 13, fontFamily: 'monospace', color: '#f87171' }}>{r.stderr}</pre>
-                              </>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+              {hiddenTestResult && !hiddenTestLoading && showHiddenTestResult && (
+                <div
+                  style={{
+                    padding: '12px 16px',
+                    borderTop: '1px solid #27272a',
+                    background:
+                      hiddenTestResult.total > 0 && hiddenTestResult.passed === hiddenTestResult.total
+                        ? 'rgba(34, 197, 94, 0.15)'
+                        : hiddenTestResult.total > 0
+                          ? 'rgba(239, 68, 68, 0.15)'
+                          : '#18181b',
+                    borderLeft: `4px solid ${
+                      hiddenTestResult.total > 0 && hiddenTestResult.passed === hiddenTestResult.total
+                        ? '#22c55e'
+                        : hiddenTestResult.total > 0
+                          ? '#ef4444'
+                          : '#71717a'
+                    }`,
+                    color: '#fafafa',
+                    fontSize: 14,
+                    fontWeight: 600,
+                  }}
+                >
+                  {hiddenTestResult.total > 0 ? (
+                    <>
+                      Hidden tests: {hiddenTestResult.passed}/{hiddenTestResult.total} passed
+                      {hiddenTestResult.passed === hiddenTestResult.total && ' ✓'}
+                    </>
+                  ) : (
+                    hiddenTestResult.message ?? 'No hidden tests for this question.'
                   )}
-                </>
+                </div>
               )}
               {(testResults || (runResult && !testResults)) && !testLoading && (
                 <>

@@ -1,6 +1,21 @@
 import { useState, useEffect, useCallback } from 'react';
-import { superAdminApiGet, superAdminApiPatch } from '../../api/client';
+import { superAdminApiGet, superAdminApiPatch, superAdminApiPost } from '../../api/client';
 import styles from './PlatformOverview.module.css';
+
+export interface RegRequestRow {
+  id: string;
+  organizationName: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string | null;
+  message: string | null;
+  planId: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  approvedAt: string | null;
+  createdOrgId: string | null;
+}
 
 export interface OrgFeatures {
   fullscreen: boolean;
@@ -56,6 +71,12 @@ export default function PlatformOverview() {
   const [featuresDraft, setFeaturesDraft] = useState<OrgFeatures>(DEFAULT_FEATURES);
   const [featuresSaving, setFeaturesSaving] = useState(false);
   const [featuresError, setFeaturesError] = useState<string | null>(null);
+  const [regRequests, setRegRequests] = useState<RegRequestRow[]>([]);
+  const [regLoading, setRegLoading] = useState(true);
+  const [regError, setRegError] = useState<string | null>(null);
+  const [regActionError, setRegActionError] = useState<string | null>(null);
+  const [regActingId, setRegActingId] = useState<string | null>(null);
+  const [credsModal, setCredsModal] = useState<{ organizationName: string; email: string; temporaryPassword: string } | null>(null);
   const executionTrend: Array<{ hour: number; count: number }> = [];
   const mrrData: Array<{ month: string; value: number }> = [];
   const totalTenants = orgs.length;
@@ -76,9 +97,66 @@ export default function PlatformOverview() {
     }
   }, []);
 
+  const fetchRegRequests = useCallback(async () => {
+    setRegError(null);
+    setRegLoading(true);
+    try {
+      const data = await superAdminApiGet<RegRequestRow[]>('/api/super-admin/registration-requests');
+      setRegRequests(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setRegError(err instanceof Error ? err.message : 'Failed to load registration requests');
+      setRegRequests([]);
+    } finally {
+      setRegLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchOrgs();
   }, [fetchOrgs]);
+
+  useEffect(() => {
+    fetchRegRequests();
+  }, [fetchRegRequests]);
+
+  const handleApproveRequest = async (id: string) => {
+    setRegActionError(null);
+    setRegActingId(id);
+    try {
+      const res = await superAdminApiPost<{ ok: boolean; orgId: string; slug: string; credentials: { email: string; temporaryPassword: string } }>(`/api/super-admin/registration-requests/${id}/approve`);
+      await fetchRegRequests();
+      await fetchOrgs();
+      const orgName = regRequests.find((r) => r.id === id)?.organizationName ?? 'Organization';
+      setCredsModal({
+        organizationName: orgName,
+        email: res.credentials.email,
+        temporaryPassword: res.credentials.temporaryPassword,
+      });
+    } catch (err) {
+      setRegActionError(err instanceof Error ? err.message : 'Failed to approve');
+    } finally {
+      setRegActingId(null);
+    }
+  };
+
+  const copyCredsToClipboard = () => {
+    if (!credsModal) return;
+    const text = `Login credentials for ${credsModal.organizationName}\nEmail: ${credsModal.email}\nPassword: ${credsModal.temporaryPassword}\n\nSend these to the contact. They can log in at the Company login page.`;
+    void navigator.clipboard.writeText(text);
+  };
+
+  const handleRejectRequest = async (id: string) => {
+    setRegActionError(null);
+    setRegActingId(id);
+    try {
+      await superAdminApiPost(`/api/super-admin/registration-requests/${id}/reject`);
+      await fetchRegRequests();
+    } catch (err) {
+      setRegActionError(err instanceof Error ? err.message : 'Failed to reject');
+    } finally {
+      setRegActingId(null);
+    }
+  };
 
   const openFeaturesModal = (org: OrgRow) => {
     setFeaturesModalOrg(org);
@@ -151,6 +229,84 @@ export default function PlatformOverview() {
           <div className={styles.cardMeta}>—</div>
         </div>
       </div>
+
+      {regActionError && (
+        <div className={styles.regActionError}>
+          {regActionError}
+          <button type="button" onClick={() => setRegActionError(null)} aria-label="Dismiss">×</button>
+        </div>
+      )}
+
+      <section className={styles.tenantSection} style={{ marginBottom: 24 }}>
+        <div className={styles.tenantHeader}>
+          <h3 className={styles.sectionTitle}>Registration requests</h3>
+          <button type="button" className={styles.newTenantBtn} onClick={() => fetchRegRequests()}>Refresh</button>
+        </div>
+        <div className={styles.tableWrap}>
+          {regLoading ? (
+            <div className={styles.emptyState}>Loading…</div>
+          ) : regError ? (
+            <div className={styles.emptyState}>{regError}</div>
+          ) : regRequests.length === 0 ? (
+            <div className={styles.emptyState}>No registration requests.</div>
+          ) : (
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Organization</th>
+                  <th>Contact</th>
+                  <th>Email</th>
+                  <th>Plan</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {regRequests.map((r) => (
+                  <tr key={r.id}>
+                    <td><span className={styles.orgName}>{r.organizationName}</span></td>
+                    <td>{r.contactName}</td>
+                    <td>{r.contactEmail}</td>
+                    <td><span className={styles.tier}>{r.planId}</span></td>
+                    <td>{formatDate(r.createdAt)}</td>
+                    <td>
+                      <span className={r.status === 'pending' ? styles.statusPending : r.status === 'approved' ? styles.statusActive : styles.statusRejected}>
+                        {r.status}
+                      </span>
+                    </td>
+                    <td>
+                      {r.status === 'pending' && (
+                        <>
+                          <button
+                            type="button"
+                            className={styles.approveBtn}
+                            onClick={() => handleApproveRequest(r.id)}
+                            disabled={regActingId !== null}
+                          >
+                            {regActingId === r.id ? '…' : 'Approve'}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.rejectBtn}
+                            onClick={() => handleRejectRequest(r.id)}
+                            disabled={regActingId !== null}
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+                      {r.status === 'approved' && r.createdOrgId && (
+                        <span className={styles.createdOrg}>Org created</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
 
       <div className={styles.twoCol}>
         <section className={styles.tenantSection}>
@@ -273,6 +429,30 @@ export default function PlatformOverview() {
           </section>
         </div>
       </div>
+
+      {credsModal && (
+        <div className={styles.modalBackdrop} onClick={() => setCredsModal(null)} role="dialog" aria-modal="true" aria-labelledby="creds-modal-title">
+          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+            <h2 id="creds-modal-title" className={styles.modalTitle}>Org approved – login credentials</h2>
+            <p className={styles.modalSubtitle}>Send these to the contact for <strong>{credsModal.organizationName}</strong>. They can use Company login to access the org dashboard.</p>
+            <div className={styles.credsBlock}>
+              <div className={styles.credsRow}>
+                <span className={styles.credsLabel}>Email</span>
+                <code className={styles.credsValue}>{credsModal.email}</code>
+              </div>
+              <div className={styles.credsRow}>
+                <span className={styles.credsLabel}>Password</span>
+                <code className={styles.credsValue}>{credsModal.temporaryPassword}</code>
+              </div>
+            </div>
+            <p className={styles.credsWarning}>This password is shown only once. Copy it now before closing.</p>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.modalBtn} onClick={copyCredsToClipboard}>Copy to clipboard</button>
+              <button type="button" className={styles.modalBtnPrimary} onClick={() => setCredsModal(null)}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {featuresModalOrg && (
         <div className={styles.modalBackdrop} onClick={closeFeaturesModal} role="dialog" aria-modal="true" aria-labelledby="features-modal-title">

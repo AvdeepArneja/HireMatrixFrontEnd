@@ -53,6 +53,24 @@ export async function superAdminApiPatch<T>(path: string, body: unknown): Promis
   return res.json() as Promise<T>;
 }
 
+export async function superAdminApiPost<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: 'POST',
+    credentials: 'include',
+    headers: body != null ? { 'Content-Type': 'application/json', ...getSuperAdminHeaders() } : getSuperAdminHeaders(),
+    body: body != null ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401) {
+    clearSuperAdminToken();
+    throw new Error('Unauthorized');
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as { error?: string }).error || res.statusText);
+  }
+  return res.json() as Promise<T>;
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(path, { credentials: 'include', headers: AUTH_HEADERS });
   if (!res.ok) throw new Error(res.statusText);

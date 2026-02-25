@@ -38,6 +38,15 @@
   gap: 16px;
 }
 
+.error {
+  font-size: 14px;
+  color: #b91c1c;
+  background: #fef2f2;
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin: 0;
+}
+
 .label {
   display: flex;
   flex-direction: column;
@@ -84,8 +93,15 @@
   margin: -4px 0 0 0;
 }
 
+.registerPrompt {
+  margin: 16px 0 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: #52525b;
+}
+
 .back {
-  margin: 20px 0 0 0;
+  margin: 12px 0 0 0;
   text-align: center;
   font-size: 14px;
 }

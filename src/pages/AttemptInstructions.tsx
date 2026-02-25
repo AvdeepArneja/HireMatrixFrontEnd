@@ -11,7 +11,52 @@ type RedeemResponse = {
   allowCopyPaste?: boolean;
   proctoringTabSwitch?: boolean;
   proctoringWebcam?: boolean;
+  /** When link is outside schedule window */
+  access?: 'ok' | 'scheduled';
+  /** ISO date string - test starts at this time (when access === 'scheduled') */
+  startsAt?: string;
 };
+
+function formatCountdown(ms: number): string {
+  if (ms <= 0) return '00:00:00';
+  const totalSec = Math.floor(ms / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return [h, m, s].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+function CountdownToStart({ testName, startsAt, onRefresh }: { testName: string; startsAt: string; onRefresh: () => void }) {
+  const [leftMs, setLeftMs] = useState(() => Math.max(0, new Date(startsAt).getTime() - Date.now()));
+  useEffect(() => {
+    const end = new Date(startsAt).getTime();
+    const tick = () => {
+      const now = Date.now();
+      const rem = Math.max(0, end - now);
+      setLeftMs(rem);
+      if (rem === 0) onRefresh();
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [startsAt, onRefresh]);
+  return (
+    <div>
+      <div style={{ fontSize: 22, fontWeight: 800, marginBottom: 8 }}>{testName}</div>
+      <div style={{ color: '#a1a1aa', marginBottom: 24 }}>This test has not started yet.</div>
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ fontSize: 13, color: '#71717a', marginBottom: 8 }}>Time until test starts</div>
+        <div style={{ fontFamily: 'monospace', fontSize: 36, fontWeight: 700, letterSpacing: 4, color: '#fafafa' }}>
+          {formatCountdown(leftMs)}
+        </div>
+        <div style={{ fontSize: 12, color: '#71717a', marginTop: 4 }}>hr : min : sec</div>
+      </div>
+      {leftMs === 0 && (
+        <p style={{ color: '#22c55e', fontWeight: 600 }}>The test is now open. Refreshing…</p>
+      )}
+    </div>
+  );
+}
 
 export default function AttemptInstructions() {
   const { inviteToken } = useParams<{ inviteToken: string }>();
@@ -52,7 +97,8 @@ export default function AttemptInstructions() {
 
   const start = () => {
     if (!inviteToken) return;
-    navigate(`/attempt/${inviteToken}/security`);
+    const needsSecurity = data?.proctoringWebcam || data?.proctoringTabSwitch;
+    navigate(needsSecurity ? `/attempt/${inviteToken}/security` : `/attempt/${inviteToken}/start`);
   };
 
   return (
@@ -82,6 +128,8 @@ export default function AttemptInstructions() {
             <div style={{ fontWeight: 700, marginBottom: 8 }}>This link can’t be used.</div>
             <div style={{ color: '#a1a1aa' }}>{error}</div>
           </div>
+        ) : data?.access === 'scheduled' && data.startsAt ? (
+          <CountdownToStart testName={data.testName} startsAt={data.startsAt} onRefresh={() => window.location.reload()} />
         ) : data ? (
           <div>
             <div style={{ fontSize: 22, fontWeight: 800, marginBottom: 6 }}>{data.testName}</div>

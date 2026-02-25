@@ -34,6 +34,10 @@ export interface CodeEditorProps {
   disablePaste?: boolean;
   /** Called when user attempts copy/paste while disablePaste is true (e.g. to show a warning) */
   onCopyPasteBlocked?: () => void;
+  /** Show "Reset to starter code" button; when clicked, call this to restore question boilerplate */
+  showResetToBoilerplate?: boolean;
+  /** Called when "Reset to starter code" is clicked */
+  onResetToBoilerplate?: () => void;
   /** Optional className for the wrapper */
   className?: string;
 }
@@ -58,6 +62,8 @@ export default function CodeEditor({
   disabled = false,
   disablePaste = false,
   onCopyPasteBlocked,
+  showResetToBoilerplate = false,
+  onResetToBoilerplate,
   className,
 }: CodeEditorProps) {
   const handleChange = useCallback(
@@ -91,6 +97,26 @@ export default function CodeEditor({
             background: '#18181b',
           }}
         >
+          {showResetToBoilerplate && onResetToBoilerplate && (
+            <button
+              type="button"
+              onClick={onResetToBoilerplate}
+              disabled={disabled}
+              style={{
+                padding: '6px 14px',
+                borderRadius: 6,
+                border: '1px solid #3f3f46',
+                background: '#27272a',
+                color: '#a1a1aa',
+                fontSize: 13,
+                fontWeight: 500,
+                cursor: disabled ? 'not-allowed' : 'pointer',
+              }}
+              title="Restore the starter code for the current language"
+            >
+              Reset to starter code
+            </button>
+          )}
           {showRunButton && (
             <button
               type="button"
